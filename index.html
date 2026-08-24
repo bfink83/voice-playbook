@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Voice Playbook</title>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header>
+    <div class="header-row">
+      <div>
+        <h1>🏈 Voice Playbook</h1>
+        <p class="subtitle">Speak or type a play call for a 5-player set (X, Y, Z, S, Q)</p>
+      </div>
+      <button id="themeToggle" class="theme-toggle-btn" type="button" aria-label="Switch to dark mode">🌙</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="controls">
+      <button id="micBtn" class="mic-btn" type="button">
+        <span id="micIcon">🎤</span>
+        <span id="micLabel">Start Listening</span>
+      </button>
+
+      <div class="strong-side-toggle">
+        <label>Strong side:</label>
+        <button id="strongLeft" class="toggle-btn" type="button">Left</button>
+        <button id="strongRight" class="toggle-btn active" type="button">Right</button>
+      </div>
+    </section>
+
+    <section class="text-fallback">
+      <textarea id="textInput" rows="2" placeholder="e.g. The X receiver has a post, the Y receiver has a 10 yard out, the S receiver has a flat route to the strong side and the Z receiver has a fly"></textarea>
+      <button id="drawBtn" class="draw-btn" type="button">Draw Play</button>
+    </section>
+
+    <section class="transcript-wrap">
+      <div id="transcript" class="transcript" aria-live="polite"></div>
+      <div id="status" class="status"></div>
+    </section>
+
+    <section class="field-wrap">
+      <svg id="field" viewBox="-20 -25 40 33" xmlns="http://www.w3.org/2000/svg"></svg>
+    </section>
+
+    <section class="parsed-wrap">
+      <h2>Parsed Assignments</h2>
+      <div id="parsedOutput" class="parsed-output"></div>
+    </section>
+  </main>
+
+  <script src="parser.js"></script>
+  <script src="routes.js"></script>
+  <script src="field.js"></script>
+  <script src="speech.js"></script>
+  <script src="theme.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>
