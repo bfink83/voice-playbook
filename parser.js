@@ -10,6 +10,7 @@ const ROUTE_SYNONYMS = [
   ["wheel", ["wheel route", "wheel"]],
   ["screen", ["screen pass", "screen"]],
   ["comeback", ["comeback", "come back"]],
+  ["pivot", ["pivot route", "return route", "pivot", "return"]],
   ["corner", ["corner route", "corner"]],
   ["post", ["post corner", "post route", "post"]],
   ["drag", ["shallow cross", "drag route", "drag", "cross"]],

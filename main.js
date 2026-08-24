@@ -1,12 +1,18 @@
 // main.js
-// Wires up the UI: mic button, text fallback, strong-side toggle, and
-// triggers parsing + drawing.
+// Wires up the UI: mic button, text fallback, strong-side toggle, clear
+// button, and triggers parsing + drawing.
+//
+// Play state persists across commands: a new command only overwrites the
+// positions it actually mentions (see applyPlayCall), so a play can be
+// built up incrementally ("X has a post" ... later ... "now change S to a
+// pivot") until Clear Play resets it.
 
 document.addEventListener("DOMContentLoaded", () => {
   const micBtn = document.getElementById("micBtn");
   const micLabel = document.getElementById("micLabel");
   const textInput = document.getElementById("textInput");
   const drawBtn = document.getElementById("drawBtn");
+  const clearBtn = document.getElementById("clearBtn");
   const transcriptEl = document.getElementById("transcript");
   const statusEl = document.getElementById("status");
   const svg = document.getElementById("field");
@@ -15,12 +21,14 @@ document.addEventListener("DOMContentLoaded", () => {
   const strongRightBtn = document.getElementById("strongRight");
 
   let strongSide = "right";
+  const emptyAssignments = () => ({ x: null, y: null, z: null, s: null, q: null });
+  let currentAssignments = emptyAssignments();
 
   function setStrongSide(side) {
     strongSide = side;
     strongLeftBtn.classList.toggle("active", side === "left");
     strongRightBtn.classList.toggle("active", side === "right");
-    runPipeline(textInput.value);
+    rerender();
   }
 
   strongLeftBtn.addEventListener("click", () => setStrongSide("left"));
@@ -58,20 +66,37 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  function runPipeline(text) {
-    if (!text || !text.trim()) return;
-    const parsed = parsePlayCall(text, strongSide);
-    renderPlay(svg, parsed);
-    renderParsedOutput(parsed);
+  function rerender() {
+    renderPlay(svg, { strongSide, assignments: currentAssignments });
+    renderParsedOutput({ assignments: currentAssignments });
   }
 
-  document.addEventListener("themechange", () => runPipeline(textInput.value));
+  function applyPlayCall(text) {
+    if (!text || !text.trim()) return;
+    const parsed = parsePlayCall(text, strongSide);
+    for (const pos of POSITIONS) {
+      if (parsed.assignments[pos]) currentAssignments[pos] = parsed.assignments[pos];
+    }
+    rerender();
+  }
 
-  drawBtn.addEventListener("click", () => runPipeline(textInput.value));
+  function clearPlay() {
+    currentAssignments = emptyAssignments();
+    textInput.value = "";
+    transcriptEl.textContent = "";
+    statusEl.textContent = "";
+    if (speech.listening) speech.stop();
+    rerender();
+  }
+
+  document.addEventListener("themechange", rerender);
+
+  drawBtn.addEventListener("click", () => applyPlayCall(textInput.value));
+  clearBtn.addEventListener("click", () => clearPlay());
 
   textInput.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-      runPipeline(textInput.value);
+      applyPlayCall(textInput.value);
     }
   });
 
@@ -83,7 +108,7 @@ document.addEventListener("DOMContentLoaded", () => {
     onFinal(text) {
       transcriptEl.textContent = text;
       textInput.value = text;
-      runPipeline(text);
+      applyPlayCall(text);
     },
     onStateChange(listening) {
       micBtn.classList.toggle("listening", listening);
@@ -112,5 +137,5 @@ document.addEventListener("DOMContentLoaded", () => {
   // Draw an empty formation on load, and pre-fill the example.
   textInput.value =
     "The x receiver has a post, the y receiver has a 10 yard out, the s receiver has a flat route to the strong side and the z receiver has a fly";
-  runPipeline(textInput.value);
+  applyPlayCall(textInput.value);
 });

@@ -192,6 +192,11 @@ textarea#textInput {
   font-family: inherit;
 }
 
+.button-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
 .draw-btn {
   align-self: flex-start;
   padding: 0.5rem 1rem;
@@ -204,6 +209,14 @@ textarea#textInput {
 }
 
 .draw-btn:hover { background: var(--btn-bg-hover); }
+
+.clear-btn {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.clear-btn:hover { background: var(--btn-bg); }
 
 .transcript-wrap {
   min-height: 1.5rem;

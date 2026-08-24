@@ -13,6 +13,7 @@ const DEFAULT_DEPTH = {
   flat: 2,
   curl: 10,
   comeback: 14,
+  pivot: 7,
   hitch: 6,
   drag: 5,
   screen: 0,
@@ -24,7 +25,7 @@ const DEFAULT_DEPTH = {
 // middle of the field ("in" family). Used to resolve break direction from
 // a player's alignment when the caller didn't give an explicit side.
 const OUT_FAMILY = new Set(["out", "flat", "corner", "comeback", "wheel", "fade", "screen"]);
-const IN_FAMILY = new Set(["in", "post", "slant", "drag", "curl"]);
+const IN_FAMILY = new Set(["in", "post", "slant", "drag", "curl", "pivot"]);
 
 /**
  * Resolves +1 (toward right sideline) or -1 (toward left sideline) for the
@@ -91,6 +92,9 @@ function buildRoutePoints(route, start, depthOverride, direction, strongSideSign
       break;
     case "comeback":
       points = [p(x0, y0), p(x0, y0 + depth), p(x0 + dir * 4, y0 + depth - 4)];
+      break;
+    case "pivot":
+      points = [p(x0, y0), p(x0, y0 + depth), p(x0 + dir * 3, y0 + depth - 5)];
       break;
     case "hitch":
       points = [p(x0, y0), p(x0, y0 + depth), p(x0, y0 + depth - 1)];
