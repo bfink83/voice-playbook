@@ -75,32 +75,53 @@ const CLAUSE_CONNECTORS = ["then", "and", "now", "next"];
  * "x has a dig". Runs before everything else in parsePlayCall.
  *
  * <segment> is bounded on the left by the nearest CLAUSE_CONNECTORS word --
- * but only when an earlier letter has already been emitted in this rewrite,
- * i.e. there's an actual forward clause to protect. Without that guard, the
- * connector bound would also apply to the very first letter in the text,
- * and splitByPosition discards everything before the first letter it finds
- * -- so protecting a "preceding clause" that doesn't exist yet silently
- * discards real content instead of protecting anything (e.g. "roll out and
- * throw from q" would lose "roll out and" entirely, since there's no
- * earlier letter for that text to attach to). When there IS an earlier
- * letter (e.g. "s stays in to block then dig from x"), the connector bound
- * keeps that earlier letter's own content from being swallowed into the
- * reversed clause instead.
+ * but only when the *immediately preceding* letter was itself forward-style
+ * (i.e. there's an actual forward clause right there that could be
+ * swallowed). This is deliberately narrower than "any earlier letter was
+ * forward-style": when two reversed clauses are chained back-to-back (e.g.
+ * "dig from x, curl from y"), the entire `between` span for the second one
+ * belongs to it alone -- there's no forward clause sitting in that gap to
+ * protect -- so applying a connector bound there does more harm than good.
+ * A connector word can appear as ordinary content within a route's own
+ * description (e.g. "hook and ladder"), and "last connector occurrence
+ * anywhere in `between`" can't tell that apart from a genuine clause
+ * separator; narrowing to only the case that actually needs protecting
+ * shrinks how often that ambiguity can bite. Two known bugs this specific
+ * guard fixed: applying the bound to the very first letter in the text (no
+ * earlier clause exists to protect, so splitByPosition -- which discards
+ * everything before the first letter it finds -- just silently drops real
+ * content instead, e.g. "roll out and throw from q" losing "roll out and"
+ * entirely) and applying it after a chained reversed clause (e.g. "dig from
+ * x hook and ladder from y" corrupting `x`'s own clause via a connector
+ * word inside `y`'s unrelated content).
  *
- * Known accepted limitation: mixed styles with no connector word between
- * them (e.g. "s stays in to block, dig from x" -- normalize() already
- * strips the comma to plain whitespace before this function ever sees the
- * text, so there's no separator signal left at all) still misparse: the
- * earlier letter's clause is swallowed into the reversed one. Fixing that
- * generally would mean making normalize() comma-aware everywhere, including
- * formation detection -- too large a change for a single-user app; saying
- * "then"/"and" between clauses when mixing styles avoids it.
+ * Known accepted limitation: this narrowing doesn't fully close the gap --
+ * a genuine forward clause immediately followed by a reversed clause whose
+ * OWN content happens to contain a connector word can still misattribute
+ * (e.g. "s stays in to block then hook and ladder from x" can still lose
+ * "hook" from x's clause, since "and" inside "hook and ladder" looks like a
+ * later, more-recent boundary than the real "then" separator). None of the
+ * actual ROUTE_SYNONYMS/DIRECTION_WORDS/findAction phrases contain these
+ * connector words, so this only bites on free-form filler around a
+ * recognized route/action word, not on the recognized phrase itself.
+ * Reliably distinguishing "connector as separator" from "connector as
+ * ordinary content" in general would need real punctuation preserved
+ * through normalize() -- too large a change for a single-user app; this is
+ * accepted as a residual gap, same spirit as the comma-only limitation
+ * below.
+ *
+ * Separately: mixed styles with NO connector word between them at all
+ * (e.g. "s stays in to block, dig from x" -- normalize() strips the comma
+ * to plain whitespace before this function ever sees the text) still
+ * misparse the same way: the earlier letter's clause is swallowed into the
+ * reversed one. Saying "then"/"and" between clauses when mixing styles
+ * avoids both this and the case above, in practice.
  */
 function normalizeFromPhrasing(text) {
   const letterRe = /\b(x|y|z|s|q)\b/g;
   let result = "";
   let cursor = 0;
-  let hasPrecedingLetter = false;
+  let precedingLetterWasForward = false;
   let m;
   while ((m = letterRe.exec(text)) !== null) {
     const letterStart = m.index;
@@ -109,7 +130,7 @@ function normalizeFromPhrasing(text) {
     const fromMatch = between.match(/\bfrom\s*$/);
     if (fromMatch) {
       let segmentStart = 0;
-      if (hasPrecedingLetter) {
+      if (precedingLetterWasForward) {
         for (const connector of CLAUSE_CONNECTORS) {
           const re = new RegExp("\\b" + connector + "\\b", "g");
           let cm;
@@ -121,11 +142,12 @@ function normalizeFromPhrasing(text) {
       const preserved = between.slice(0, segmentStart);
       const segment = between.slice(segmentStart, fromMatch.index);
       result += preserved + " " + m[1] + " " + segment + " ";
+      precedingLetterWasForward = false;
     } else {
       result += between + m[1];
+      precedingLetterWasForward = true;
     }
     cursor = letterEnd;
-    hasPrecedingLetter = true;
   }
   result += text.slice(cursor);
   return result;
