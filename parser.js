@@ -9,13 +9,25 @@ const POSITIONS = ["x", "y", "z", "s", "q"];
 // previously non-adjacent words touch -- e.g. stripping "trips right" out
 // of "corner from trips right x runs a post" would otherwise leave "from"
 // sitting directly before "x", fabricating a reversed-dictation trigger
-// ("from x") that never existed in the original wording. Because this
-// marker is never whitespace or a word character, no \s+-joined multi-word
-// phrase match and no \bfrom\s*$ check can bridge across it, so a splice
-// can never manufacture a match that wasn't already there. It's inserted
-// only after normalize() has already run (which only strips
-// [^a-z0-9\s] once, at the very start), so it survives intact; it's
-// stripped back out before anything derived from clause text is displayed.
+// ("from x") that never existed in the original wording. It's inserted only
+// after normalize() has already run (which only strips [^a-z0-9\s] once, at
+// the very start), so it survives intact; it's stripped back out before
+// anything derived from clause text is displayed (see stripSpliceMarkers).
+//
+// Deliberately asymmetric, not a uniform wall: normalizeFromPhrasing's own
+// \bfrom\s*$ check treats it as impassable (see above), but phrasePattern
+// treats it as an equivalent to whitespace, letting a known multi-word
+// phrase -- "all curls", "back shoulder" -- still join up correctly if a
+// formation/bulk call happens to interrupt it mid-phrase, since that's a
+// real, documented pattern (a formation re-called between positions). The
+// accepted trade-off: this bridging is generic, not phrase-specific, so it
+// can equally join the two halves of an unrelated compound route phrase if
+// one is (very unnaturally) interrupted mid-word-pair by a formation/bulk
+// call -- e.g. "shallow [trips right] cross" resolving as one "shallow
+// cross" (drag) call. Requiring the interjection to land literally between
+// the two words of an existing phrase makes this impractical to trigger by
+// accident; the alternative (no bridging) reintroduces the bug this exists
+// to fix on a genuinely common pattern, so it's kept.
 const SPLICE_MARKER = String.fromCharCode(0);
 
 // Route synonyms, checked longest-phrase-first so e.g. "shallow cross"
