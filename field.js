@@ -4,17 +4,51 @@
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 /**
- * Returns the starting alignment (in yards, y=0 at LOS, positive y = downfield)
- * for each of the 5 positions, mirrored by which side is "strong".
+ * Layouts for each callable formation (in yards, y=0 at LOS, positive y = downfield).
+ * Every receiver lines up on the LOS; S is always centered at x=0.
+ * `sign` is +1 for a "right"-called side, -1 for "left".
  */
-function getFormation(strongSideSign) {
-  return {
+const FORMATIONS = {
+  twins: (sign) => ({
     s: { x: 0, y: 0 },
-    q: { x: 0, y: -4 },
-    x: { x: -13 * strongSideSign, y: 0 },
-    y: { x: 6 * strongSideSign, y: 0 },
-    z: { x: 11 * strongSideSign, y: -1 },
-  };
+    x: { x: -13 * sign, y: 0 },
+    y: { x: 6 * sign, y: 0 },
+    z: { x: 11 * sign, y: 0 },
+  }),
+  trips: (sign) => ({
+    s: { x: 0, y: 0 },
+    x: { x: 6 * sign, y: 0 },
+    y: { x: 11 * sign, y: 0 },
+    z: { x: 16 * sign, y: 0 },
+  }),
+  quadsBunch: (sign) => ({
+    s: { x: 0, y: 0 },
+    x: { x: -3 * sign, y: 0 },
+    y: { x: 3 * sign, y: 0 },
+    z: { x: 5 * sign, y: 0 },
+  }),
+  tripsBunch: (sign) => ({
+    s: { x: 0, y: 0 },
+    x: { x: 5 * sign, y: 0 },
+    y: { x: 7 * sign, y: 0 },
+    z: { x: 9 * sign, y: 0 },
+  }),
+  a1: (sign) => ({
+    s: { x: 0, y: 0 },
+    x: { x: -3 * sign, y: 0 },
+    y: { x: 3 * sign, y: 0 },
+    z: { x: 11 * sign, y: 0 },
+  }),
+};
+
+/**
+ * Returns the starting alignment for each of the 5 positions for the given
+ * formation, mirrored by which side is "strong". Q is always derived as
+ * directly behind S.
+ */
+function getFormation(formationType, strongSideSign) {
+  const layout = (FORMATIONS[formationType] || FORMATIONS.twins)(strongSideSign);
+  return { ...layout, q: { x: layout.s.x, y: layout.s.y - 4 } };
 }
 
 function el(tag, attrs) {
@@ -100,13 +134,13 @@ function drawRoute(svg, pos, points, color, routeName, recognized) {
 /**
  * Renders the full play onto the given <svg> element.
  * @param {SVGElement} svg
- * @param {{strongSide:string, assignments:Object}} parsed
+ * @param {{strongSide:string, formation:?string, assignments:Object}} parsed
  */
 function renderPlay(svg, parsed) {
   while (svg.firstChild) svg.removeChild(svg.firstChild);
 
   const strongSideSign = parsed.strongSide === "left" ? -1 : 1;
-  const formation = getFormation(strongSideSign);
+  const formation = getFormation(parsed.formation, strongSideSign);
 
   drawFieldBackground(svg);
 
@@ -130,4 +164,8 @@ function renderPlay(svg, parsed) {
 
     drawPlayer(svg, pos, coord, color);
   }
+}
+
+if (typeof module !== "undefined") {
+  module.exports = { getFormation, FORMATIONS };
 }
