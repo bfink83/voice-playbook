@@ -7,21 +7,21 @@ const POSITIONS = ["x", "y", "z", "s", "q"];
 // Route synonyms, checked longest-phrase-first so e.g. "shallow cross"
 // matches before a bare "cross".
 const ROUTE_SYNONYMS = [
-  ["wheel", ["wheel route", "wheel"]],
-  ["screen", ["screen pass", "screen"]],
-  ["comeback", ["comeback", "come back"]],
-  ["pivot", ["pivot route", "return route", "pivot", "return"]],
-  ["corner", ["corner route", "corner"]],
-  ["post", ["post corner", "post route", "post"]],
-  ["drag", ["shallow cross", "drag route", "drag", "cross"]],
-  ["slant", ["slant route", "slant"]],
-  ["curl", ["curl route", "curl", "hook"]],
-  ["hitch", ["hitch route", "hitch", "stop route", "stop"]],
-  ["fade", ["fade route", "fade", "back shoulder"]],
-  ["flat", ["flat route", "flat"]],
-  ["out", ["out route", "out cut", "out"]],
-  ["in", ["in cut", "in route", "dig route", "dig", "in"]],
-  ["fly", ["fly route", "go route", "streak", "fly", "clear out", "go"]],
+  ["wheel", ["wheel route", "wheel", "wheels"]],
+  ["screen", ["screen pass", "screen", "screens"]],
+  ["comeback", ["comeback", "come back", "comebacks"]],
+  ["pivot", ["pivot route", "return route", "pivot", "return", "pivots"]],
+  ["corner", ["corner route", "corner", "corners"]],
+  ["post", ["post corner", "post route", "post", "posts"]],
+  ["drag", ["shallow cross", "drag route", "drag", "cross", "drags"]],
+  ["slant", ["slant route", "slant", "slants"]],
+  ["curl", ["curl route", "curl", "hook", "curls"]],
+  ["hitch", ["hitch route", "hitch", "stop route", "stop", "hitches"]],
+  ["fade", ["fade route", "fade", "back shoulder", "fades"]],
+  ["flat", ["flat route", "flat", "flats"]],
+  ["out", ["out route", "out cut", "out", "outs"]],
+  ["in", ["in cut", "in route", "dig route", "dig", "in", "digs"]],
+  ["fly", ["fly route", "go route", "streak", "fly", "clear out", "go", "vert", "verts"]],
 ];
 
 const DIRECTION_WORDS = {
@@ -58,6 +58,67 @@ const NUMBER_WORDS = {
 
 function normalize(text) {
   return " " + text.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim() + " ";
+}
+
+// Connector words that reset the "how far back does a reversed clause reach"
+// lookback in normalizeFromPhrasing (see below). None of these appear in
+// ROUTE_SYNONYMS/DIRECTION_WORDS/findAction's phrases, so treating them as
+// boundaries doesn't risk splitting a legitimate route/direction/action
+// phrase in half.
+const CLAUSE_CONNECTORS = ["then", "and", "now", "next"];
+
+/**
+ * Rewrites every "<segment> from <letter>" occurrence into "<letter>
+ * <segment>" (dropping "from"), so the existing forward-only splitByPosition
+ * -- which only ever attributes text *after* a letter to that letter -- also
+ * handles the reversed "dig from x" style of calling a route, not just
+ * "x has a dig". Runs before everything else in parsePlayCall.
+ *
+ * <segment> is bounded on the left by the nearest CLAUSE_CONNECTORS word (or
+ * the previous letter/start of string if none), not by the previous letter
+ * unconditionally -- otherwise a *forward*-style clause immediately
+ * preceding a reversed one (e.g. "s stays in to block then dig from x")
+ * would have its own content swallowed into the reversed clause instead of
+ * staying with the forward letter it belongs to.
+ *
+ * Known accepted limitation: mixed styles separated only by a comma, with no
+ * connector word (e.g. "s stays in to block, dig from x"), still misparse --
+ * normalize() already strips commas to plain whitespace before this
+ * function ever sees the text, so there's no signal left to bound the
+ * lookback. Fixing that would mean making normalize() comma-aware
+ * everywhere, including formation detection -- too large a change for a
+ * single-user app where saying "then"/"and" when mixing styles is a trivial
+ * dictation habit.
+ */
+function normalizeFromPhrasing(text) {
+  const letterRe = /\b(x|y|z|s|q)\b/g;
+  let result = "";
+  let cursor = 0;
+  let m;
+  while ((m = letterRe.exec(text)) !== null) {
+    const letterStart = m.index;
+    const letterEnd = m.index + m[0].length;
+    const between = text.slice(cursor, letterStart);
+    const fromMatch = between.match(/\bfrom\s*$/);
+    if (fromMatch) {
+      let segmentStart = 0;
+      for (const connector of CLAUSE_CONNECTORS) {
+        const re = new RegExp("\\b" + connector + "\\b", "g");
+        let cm;
+        let lastEnd = -1;
+        while ((cm = re.exec(between)) !== null) lastEnd = cm.index + cm[0].length;
+        if (lastEnd > segmentStart) segmentStart = lastEnd;
+      }
+      const preserved = between.slice(0, segmentStart);
+      const segment = between.slice(segmentStart, fromMatch.index);
+      result += preserved + " " + m[1] + " " + segment + " ";
+    } else {
+      result += between + m[1];
+    }
+    cursor = letterEnd;
+  }
+  result += text.slice(cursor);
+  return result;
 }
 
 /** Builds a word-boundary regex source for a (possibly multi-word) phrase. */
@@ -98,6 +159,46 @@ function findRoute(clause) {
     }
   }
   return null;
+}
+
+/**
+ * Looks for "all <route>" anywhere in the text (e.g. "all curls"), meant to
+ * assign that route to every receiver not otherwise individually mentioned.
+ * Self-corrections resolve to whichever "all <route>" phrase occurs last, by
+ * the same last-occurrence-wins convention as findFormationAndSide.
+ *
+ * Unlike findFormationAndSide, this returns *every* deduped candidate span,
+ * not just the winning one -- because formation words never appear inside
+ * ROUTE_SYNONYMS, so a stray non-winning formation mention left in the text
+ * is harmless, but "all curls" is built from ROUTE_SYNONYMS words, so a
+ * stray leftover non-winning mention is NOT inert: e.g. in "S runs a flat,
+ * all curls, no, all posts", failing to strip the non-winning "all curls"
+ * span would leave "curls" sitting inside S's own clause, and since curl is
+ * checked before flat in ROUTE_SYNONYMS, it would silently overwrite S's
+ * explicit flat route.
+ */
+function findAllRoute(text) {
+  const matches = [];
+  for (const [route, phrases] of ROUTE_SYNONYMS) {
+    for (const phrase of phrases) {
+      const re = new RegExp(phrasePattern("all " + phrase), "g");
+      let m;
+      while ((m = re.exec(text)) !== null) {
+        matches.push({ route, start: m.index, end: m.index + m[0].length });
+      }
+    }
+  }
+  if (matches.length === 0) return { route: null, spans: [] };
+
+  matches.sort((a, b) => a.start - b.start);
+  const candidates = [];
+  for (const m of matches) {
+    if (candidates.length && candidates[candidates.length - 1].start === m.start) continue;
+    candidates.push(m);
+  }
+
+  const route = candidates[candidates.length - 1].route;
+  return { route, spans: candidates };
 }
 
 /**
@@ -210,20 +311,34 @@ function splitByPosition(text) {
  * @returns {{ strongSide: string, formation: ?string, assignments: Object, raw: string }}
  */
 function parsePlayCall(rawText, strongSideDefault = "right") {
-  const text = normalize(rawText);
+  let text = normalize(rawText);
+  text = normalizeFromPhrasing(text);
+
   const { formation, side, start, end } = findFormationAndSide(text);
   const strongSide = (formation && side) ? side : strongSideDefault;
   // Strip the matched formation+side span before splitting into per-position
   // clauses, so it can't be misread as an incidental route direction by
   // whichever position's clause it would otherwise fall inside.
-  const textForClauses = formation ? text.slice(0, start) + " " + text.slice(end) : text;
-  const clauses = splitByPosition(textForClauses);
+  text = formation ? text.slice(0, start) + " " + text.slice(end) : text;
+
+  // Same idea for "all <route>" -- strip every candidate span (not just the
+  // winning one; see findAllRoute's doc comment for why) before splitting.
+  const { route: bulkRoute, spans } = findAllRoute(text);
+  for (const span of [...spans].sort((a, b) => b.start - a.start)) {
+    text = text.slice(0, span.start) + " " + text.slice(span.end);
+  }
+
+  const clauses = splitByPosition(text);
 
   const assignments = {};
   for (const pos of POSITIONS) {
     const clause = clauses[pos];
     if (!clause) {
-      assignments[pos] = null;
+      // A bulk "all <route>" call fills in any receiver not individually
+      // mentioned; Q never runs a route, so it's excluded.
+      assignments[pos] = (bulkRoute && pos !== "q")
+        ? { raw: "", route: bulkRoute, direction: null, depth: null, action: null, recognized: true }
+        : null;
       continue;
     }
 
