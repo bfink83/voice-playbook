@@ -97,18 +97,24 @@ const CLAUSE_CONNECTORS = ["then", "and", "now", "next"];
  *
  * Known accepted limitation: this narrowing doesn't fully close the gap --
  * a genuine forward clause immediately followed by a reversed clause whose
- * OWN content happens to contain a connector word can still misattribute
- * (e.g. "s stays in to block then hook and ladder from x" can still lose
- * "hook" from x's clause, since "and" inside "hook and ladder" looks like a
- * later, more-recent boundary than the real "then" separator). None of the
- * actual ROUTE_SYNONYMS/DIRECTION_WORDS/findAction phrases contain these
- * connector words, so this only bites on free-form filler around a
- * recognized route/action word, not on the recognized phrase itself.
- * Reliably distinguishing "connector as separator" from "connector as
- * ordinary content" in general would need real punctuation preserved
- * through normalize() -- too large a change for a single-user app; this is
- * accepted as a residual gap, same spirit as the comma-only limitation
- * below.
+ * OWN content happens to contain a connector word can still misattribute,
+ * whether or not there's a real separator word between the two clauses:
+ * "s stays in to block then hook and ladder from x" (real "then" separator,
+ * but "and" inside "hook and ladder" looks like an even later boundary) and
+ * "x has a hook and ladder from y" (no separator at all -- the reversed
+ * clause's own content starts right where the forward one ends) both split
+ * in the wrong place. In practice this is milder than it sounds: a
+ * recognized route word (like "hook") still resolves correctly wherever it
+ * ends up, since findRoute/findAction scan the whole clause regardless of
+ * exactly where it got split -- what's actually at risk is words *outside*
+ * any recognized phrase near the split point. None of the actual
+ * ROUTE_SYNONYMS/DIRECTION_WORDS/findAction phrases contain these connector
+ * words, so this only bites on free-form filler around a recognized
+ * route/action word, not on the recognized phrase itself. Reliably
+ * distinguishing "connector as separator" from "connector as ordinary
+ * content" in general would need real punctuation preserved through
+ * normalize() -- too large a change for a single-user app; this is accepted
+ * as a residual gap, same spirit as the comma-only limitation below.
  *
  * Separately: mixed styles with NO connector word between them at all
  * (e.g. "s stays in to block, dig from x" -- normalize() strips the comma
@@ -344,8 +350,17 @@ function splitByPosition(text) {
  */
 function parsePlayCall(rawText, strongSideDefault = "right") {
   let text = normalize(rawText);
-  text = normalizeFromPhrasing(text);
 
+  // Formation and bulk-route detection run BEFORE normalizeFromPhrasing, on
+  // the text in its original word order -- not after. normalizeFromPhrasing
+  // relocates letters (moving "from x" text to precede the letter), which
+  // can juxtapose words that were never adjacent in the original text (e.g.
+  // "trips from x right away" -> "x" moves away from between "trips" and
+  // "right", making them look adjacent) and fabricate a formation/bulk match
+  // that was never actually there. Detecting first, on the untouched text,
+  // is immune to that: a position letter that would have blocked a match
+  // (like "x" between "trips" and "right" above) is still exactly where the
+  // caller put it when these two functions look for one.
   const { formation, side, start, end } = findFormationAndSide(text);
   const strongSide = (formation && side) ? side : strongSideDefault;
   // Strip the matched formation+side span before splitting into per-position
@@ -359,6 +374,8 @@ function parsePlayCall(rawText, strongSideDefault = "right") {
   for (const span of [...spans].sort((a, b) => b.start - a.start)) {
     text = text.slice(0, span.start) + " " + text.slice(span.end);
   }
+
+  text = normalizeFromPhrasing(text);
 
   const clauses = splitByPosition(text);
 
