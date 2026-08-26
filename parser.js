@@ -60,11 +60,15 @@ function normalize(text) {
   return " " + text.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim() + " ";
 }
 
+/** Builds a word-boundary regex source for a (possibly multi-word) phrase. */
+function phrasePattern(phrase) {
+  const escaped = phrase.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return "\\b" + escaped.replace(/\s+/g, "\\s+") + "\\b";
+}
+
 /** Word-boundary phrase match, so e.g. "out" doesn't match inside "route". */
 function containsPhrase(clause, phrase) {
-  const escaped = phrase.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const re = new RegExp("\\b" + escaped.replace(/\s+/g, "\\s+") + "\\b");
-  return re.test(clause);
+  return new RegExp(phrasePattern(phrase)).test(clause);
 }
 
 function findDirection(clause) {
@@ -97,28 +101,76 @@ function findRoute(clause) {
 }
 
 /**
- * Looks for a formation name + Left/Right side, searched only in the text
- * before the first standalone position letter (so a receiver's own route
- * direction, e.g. "Y has an out to the left", can't be mistaken for the
- * formation's side).
+ * Looks for the most recently spoken formation name + Left/Right side,
+ * anywhere in the text -- not just before the first position letter, since
+ * a formation can be (re)called after some positions have already been
+ * assigned (including in an accumulating voice transcript, where onFinal
+ * fires with the whole session's text each time; see speech.js).
+ *
+ * A formation is only recognized when a Left/Right side is found between it
+ * and the next standalone position letter, since every formation is always
+ * called as "<name> Left/Right" -- this also keeps an unrelated phrase like
+ * "a 1" (count/cadence) from being mistaken for the A1 formation when no
+ * side follows it. If the most recent formation mention has no side
+ * attached, earlier mentions are checked instead, so one incomplete trailing
+ * mention doesn't discard an earlier, fully-specified call.
+ *
+ * Returns the matched span (start/end indices into `text`) so the caller can
+ * strip it out before splitting into per-position clauses -- otherwise the
+ * formation's own "left"/"right" would leak into and corrupt whichever
+ * position's clause it fell inside.
  */
 function findFormationAndSide(text) {
-  const posMatch = text.match(/\b(x|y|z|s|q)\b/);
-  const prefix = posMatch ? text.slice(0, posMatch.index) : text;
+  const none = { formation: null, side: null, start: -1, end: -1 };
 
-  let formation = null;
+  // Collect every formation-phrase occurrence. FORMATION_SYNONYMS lists more
+  // specific phrases first (e.g. "trips bunch" before bare "trips"), so when
+  // two phrases match at the same start index, the first one collected here
+  // is the more specific one.
+  const matches = [];
   for (const [key, phrases] of FORMATION_SYNONYMS) {
-    if (phrases.some((phrase) => containsPhrase(prefix, phrase))) {
-      formation = key;
-      break;
+    for (const phrase of phrases) {
+      const re = new RegExp(phrasePattern(phrase), "g");
+      let m;
+      while ((m = re.exec(text)) !== null) {
+        matches.push({ formation: key, start: m.index, end: m.index + m[0].length });
+      }
     }
   }
+  if (matches.length === 0) return none;
 
-  let side = null;
-  if (containsPhrase(prefix, "left")) side = "left";
-  else if (containsPhrase(prefix, "right")) side = "right";
+  // Sort by position; for ties, keep the more-specific entry (see above).
+  matches.sort((a, b) => a.start - b.start);
+  const candidates = [];
+  for (const m of matches) {
+    if (candidates.length && candidates[candidates.length - 1].start === m.start) continue;
+    candidates.push(m);
+  }
 
-  return { formation, side };
+  // Walk from most recent to least recent, returning the first one that has
+  // an attached side.
+  for (let i = candidates.length - 1; i >= 0; i--) {
+    const cand = candidates[i];
+    const after = text.slice(cand.end);
+    const nextPos = after.match(/\b(x|y|z|s|q)\b/);
+    const window = nextPos ? after.slice(0, nextPos.index) : after;
+
+    const leftMatch = window.match(/\bleft\b/);
+    const rightMatch = window.match(/\bright\b/);
+    let side = null;
+    let sideEnd = cand.end;
+    if (leftMatch && (!rightMatch || leftMatch.index < rightMatch.index)) {
+      side = "left";
+      sideEnd = cand.end + leftMatch.index + leftMatch[0].length;
+    } else if (rightMatch) {
+      side = "right";
+      sideEnd = cand.end + rightMatch.index + rightMatch[0].length;
+    }
+
+    if (side) return { formation: cand.formation, side, start: cand.start, end: sideEnd };
+  }
+
+  return none;
 }
 
 function findAction(clause) {
@@ -159,9 +211,13 @@ function splitByPosition(text) {
  */
 function parsePlayCall(rawText, strongSideDefault = "right") {
   const text = normalize(rawText);
-  const clauses = splitByPosition(text);
-  const { formation, side } = findFormationAndSide(text);
+  const { formation, side, start, end } = findFormationAndSide(text);
   const strongSide = (formation && side) ? side : strongSideDefault;
+  // Strip the matched formation+side span before splitting into per-position
+  // clauses, so it can't be misread as an incidental route direction by
+  // whichever position's clause it would otherwise fall inside.
+  const textForClauses = formation ? text.slice(0, start) + " " + text.slice(end) : text;
+  const clauses = splitByPosition(textForClauses);
 
   const assignments = {};
   for (const pos of POSITIONS) {
