@@ -74,26 +74,33 @@ const CLAUSE_CONNECTORS = ["then", "and", "now", "next"];
  * handles the reversed "dig from x" style of calling a route, not just
  * "x has a dig". Runs before everything else in parsePlayCall.
  *
- * <segment> is bounded on the left by the nearest CLAUSE_CONNECTORS word (or
- * the previous letter/start of string if none), not by the previous letter
- * unconditionally -- otherwise a *forward*-style clause immediately
- * preceding a reversed one (e.g. "s stays in to block then dig from x")
- * would have its own content swallowed into the reversed clause instead of
- * staying with the forward letter it belongs to.
+ * <segment> is bounded on the left by the nearest CLAUSE_CONNECTORS word --
+ * but only when an earlier letter has already been emitted in this rewrite,
+ * i.e. there's an actual forward clause to protect. Without that guard, the
+ * connector bound would also apply to the very first letter in the text,
+ * and splitByPosition discards everything before the first letter it finds
+ * -- so protecting a "preceding clause" that doesn't exist yet silently
+ * discards real content instead of protecting anything (e.g. "roll out and
+ * throw from q" would lose "roll out and" entirely, since there's no
+ * earlier letter for that text to attach to). When there IS an earlier
+ * letter (e.g. "s stays in to block then dig from x"), the connector bound
+ * keeps that earlier letter's own content from being swallowed into the
+ * reversed clause instead.
  *
- * Known accepted limitation: mixed styles separated only by a comma, with no
- * connector word (e.g. "s stays in to block, dig from x"), still misparse --
- * normalize() already strips commas to plain whitespace before this
- * function ever sees the text, so there's no signal left to bound the
- * lookback. Fixing that would mean making normalize() comma-aware
- * everywhere, including formation detection -- too large a change for a
- * single-user app where saying "then"/"and" when mixing styles is a trivial
- * dictation habit.
+ * Known accepted limitation: mixed styles with no connector word between
+ * them (e.g. "s stays in to block, dig from x" -- normalize() already
+ * strips the comma to plain whitespace before this function ever sees the
+ * text, so there's no separator signal left at all) still misparse: the
+ * earlier letter's clause is swallowed into the reversed one. Fixing that
+ * generally would mean making normalize() comma-aware everywhere, including
+ * formation detection -- too large a change for a single-user app; saying
+ * "then"/"and" between clauses when mixing styles avoids it.
  */
 function normalizeFromPhrasing(text) {
   const letterRe = /\b(x|y|z|s|q)\b/g;
   let result = "";
   let cursor = 0;
+  let hasPrecedingLetter = false;
   let m;
   while ((m = letterRe.exec(text)) !== null) {
     const letterStart = m.index;
@@ -102,12 +109,14 @@ function normalizeFromPhrasing(text) {
     const fromMatch = between.match(/\bfrom\s*$/);
     if (fromMatch) {
       let segmentStart = 0;
-      for (const connector of CLAUSE_CONNECTORS) {
-        const re = new RegExp("\\b" + connector + "\\b", "g");
-        let cm;
-        let lastEnd = -1;
-        while ((cm = re.exec(between)) !== null) lastEnd = cm.index + cm[0].length;
-        if (lastEnd > segmentStart) segmentStart = lastEnd;
+      if (hasPrecedingLetter) {
+        for (const connector of CLAUSE_CONNECTORS) {
+          const re = new RegExp("\\b" + connector + "\\b", "g");
+          let cm;
+          let lastEnd = -1;
+          while ((cm = re.exec(between)) !== null) lastEnd = cm.index + cm[0].length;
+          if (lastEnd > segmentStart) segmentStart = lastEnd;
+        }
       }
       const preserved = between.slice(0, segmentStart);
       const segment = between.slice(segmentStart, fromMatch.index);
@@ -116,6 +125,7 @@ function normalizeFromPhrasing(text) {
       result += between + m[1];
     }
     cursor = letterEnd;
+    hasPrecedingLetter = true;
   }
   result += text.slice(cursor);
   return result;
