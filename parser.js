@@ -31,6 +31,25 @@ const DIRECTION_WORDS = {
   right: ["right"],
 };
 
+// Formation synonyms, checked in this order so more-specific multi-word
+// phrases match before a shorter phrase that's a word-boundary substring of
+// them (e.g. "trips bunch" must win over bare "trips").
+const FORMATION_SYNONYMS = [
+  ["a1", ["a1", "a 1", "a one"]],
+  ["quadsBunch", ["quads bunch", "quad bunch"]],
+  ["tripsBunch", ["trips bunch", "trip bunch"]],
+  ["trips", ["trips"]],
+  ["twins", ["twins", "doubles"]],
+];
+
+const FORMATION_LABELS = {
+  twins: "Twins",
+  trips: "Trips",
+  quadsBunch: "Quads Bunch",
+  tripsBunch: "Trips Bunch",
+  a1: "A1",
+};
+
 const NUMBER_WORDS = {
   one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8,
   nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14,
@@ -77,6 +96,31 @@ function findRoute(clause) {
   return null;
 }
 
+/**
+ * Looks for a formation name + Left/Right side, searched only in the text
+ * before the first standalone position letter (so a receiver's own route
+ * direction, e.g. "Y has an out to the left", can't be mistaken for the
+ * formation's side).
+ */
+function findFormationAndSide(text) {
+  const posMatch = text.match(/\b(x|y|z|s|q)\b/);
+  const prefix = posMatch ? text.slice(0, posMatch.index) : text;
+
+  let formation = null;
+  for (const [key, phrases] of FORMATION_SYNONYMS) {
+    if (phrases.some((phrase) => containsPhrase(prefix, phrase))) {
+      formation = key;
+      break;
+    }
+  }
+
+  let side = null;
+  if (containsPhrase(prefix, "left")) side = "left";
+  else if (containsPhrase(prefix, "right")) side = "right";
+
+  return { formation, side };
+}
+
 function findAction(clause) {
   if (/\brollout\b|\broll(?:s|ing)?\s+out\b|\bbootleg\b|\bboot\b/.test(clause)) return "rollout";
   if (/\bscrambles?\b/.test(clause)) return "scramble";
@@ -111,11 +155,13 @@ function splitByPosition(text) {
  * Parses a play call string into structured assignments.
  * @param {string} rawText
  * @param {"left"|"right"} strongSideDefault
- * @returns {{ strongSide: string, assignments: Object, raw: string }}
+ * @returns {{ strongSide: string, formation: ?string, assignments: Object, raw: string }}
  */
 function parsePlayCall(rawText, strongSideDefault = "right") {
   const text = normalize(rawText);
   const clauses = splitByPosition(text);
+  const { formation, side } = findFormationAndSide(text);
+  const strongSide = (formation && side) ? side : strongSideDefault;
 
   const assignments = {};
   for (const pos of POSITIONS) {
@@ -147,9 +193,9 @@ function parsePlayCall(rawText, strongSideDefault = "right") {
     };
   }
 
-  return { strongSide: strongSideDefault, assignments, raw: rawText };
+  return { strongSide, formation: formation || null, assignments, raw: rawText };
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { parsePlayCall, ROUTE_SYNONYMS, POSITIONS };
+  module.exports = { parsePlayCall, ROUTE_SYNONYMS, POSITIONS, FORMATION_SYNONYMS, FORMATION_LABELS };
 }
