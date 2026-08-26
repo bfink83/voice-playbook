@@ -19,15 +19,21 @@ document.addEventListener("DOMContentLoaded", () => {
   const parsedOutput = document.getElementById("parsedOutput");
   const strongLeftBtn = document.getElementById("strongLeft");
   const strongRightBtn = document.getElementById("strongRight");
+  const formationLabelEl = document.getElementById("formationLabel");
 
   let strongSide = "right";
+  let currentFormation = "twins";
   const emptyAssignments = () => ({ x: null, y: null, z: null, s: null, q: null });
   let currentAssignments = emptyAssignments();
 
-  function setStrongSide(side) {
-    strongSide = side;
+  function syncStrongSideButtons(side) {
     strongLeftBtn.classList.toggle("active", side === "left");
     strongRightBtn.classList.toggle("active", side === "right");
+  }
+
+  function setStrongSide(side) {
+    strongSide = side;
+    syncStrongSideButtons(side);
     rerender();
   }
 
@@ -67,8 +73,10 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function rerender() {
-    renderPlay(svg, { strongSide, assignments: currentAssignments });
+    renderPlay(svg, { strongSide, formation: currentFormation, assignments: currentAssignments });
     renderParsedOutput({ assignments: currentAssignments });
+    const sideLabel = strongSide === "left" ? "Left" : "Right";
+    formationLabelEl.textContent = `${FORMATION_LABELS[currentFormation]} ${sideLabel}`;
   }
 
   function applyPlayCall(text) {
@@ -77,11 +85,15 @@ document.addEventListener("DOMContentLoaded", () => {
     for (const pos of POSITIONS) {
       if (parsed.assignments[pos]) currentAssignments[pos] = parsed.assignments[pos];
     }
+    if (parsed.formation) currentFormation = parsed.formation;
+    strongSide = parsed.strongSide;
+    syncStrongSideButtons(strongSide);
     rerender();
   }
 
   function clearPlay() {
     currentAssignments = emptyAssignments();
+    currentFormation = "twins";
     textInput.value = "";
     transcriptEl.textContent = "";
     statusEl.textContent = "";
