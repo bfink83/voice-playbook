@@ -186,7 +186,17 @@ function normalizeFromPhrasing(text) {
 /** Builds a word-boundary regex source for a (possibly multi-word) phrase. */
 function phrasePattern(phrase) {
   const escaped = phrase.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return "\\b" + escaped.replace(/\s+/g, "\\s+") + "\\b";
+  // A multi-word phrase's internal words may be separated by whitespace OR a
+  // SPLICE_MARKER left behind by an earlier strip (see parsePlayCall) --
+  // e.g. a formation call re-stated mid-sentence, once removed, shouldn't
+  // stop "all curls" or "back shoulder" from still being recognized as one
+  // phrase. This is intentionally different from normalizeFromPhrasing's own
+  // \bfrom\s*$ check, which is NOT built from this helper and deliberately
+  // treats the marker as a hard wall instead -- unlike a known compound
+  // phrase, "from" is a generic word with no specific partner, so bridging
+  // it across a stripped gap would fabricate a pattern that was never there.
+  const separator = "(?:\\s|" + SPLICE_MARKER + ")+";
+  return "\\b" + escaped.replace(/\s+/g, separator) + "\\b";
 }
 
 /** Word-boundary phrase match, so e.g. "out" doesn't match inside "route". */
