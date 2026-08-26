@@ -23,9 +23,9 @@ const FORMATIONS = {
   }),
   quadsBunch: (sign) => ({
     s: { x: 0, y: 0 },
-    x: { x: -3 * sign, y: 0 },
-    y: { x: 3 * sign, y: 0 },
-    z: { x: 5 * sign, y: 0 },
+    x: { x: -2 * sign, y: 0 },
+    y: { x: 2 * sign, y: 0 },
+    z: { x: 4 * sign, y: 0 },
   }),
   tripsBunch: (sign) => ({
     s: { x: 0, y: 0 },
@@ -35,8 +35,8 @@ const FORMATIONS = {
   }),
   a1: (sign) => ({
     s: { x: 0, y: 0 },
-    x: { x: -3 * sign, y: 0 },
-    y: { x: 3 * sign, y: 0 },
+    x: { x: -2 * sign, y: 0 },
+    y: { x: 2 * sign, y: 0 },
     z: { x: 11 * sign, y: 0 },
   }),
 };
